@@ -1,677 +1,360 @@
 """
-Generator Dataset Mentah: Parser Chat Orderan UMKM Indonesia ke JSON Terstruktur.
+Generator Dataset Mentah: Ekstraktor Chat Grup / Pengumuman ke JSON Jadwal (Calendar Event Parser).
 
 Tugas Anggota 1 (Data Engineer) - Pola A
-Menghasilkan ~360 baris data unik dan beragam dalam format JSONL mentah
-beserta metadata (kategori, gaya_chat, jumlah_item) untuk kebutuhan EDA & validasi
+Menghasilkan 360 baris data unik (330 event lintas 6 kategori + 30 non-event)
+dalam format JSONL mentah beserta metadata (kategori, gaya_chat) untuk EDA & validasi
 oleh Anggota 4 serta formatting ke ChatML untuk Anggota 2.
 """
 
 import json
-import os
 import random
 from pathlib import Path
 
 SEED = 42
 
 # ==============================================================================
-# MASTER DATA UMKM INDONESIA
+# MASTER DATA JADWAL & PENGUMUMAN INDONESIA
 # ==============================================================================
 
-CATALOG = {
-    "fashion": [
-        {
-            "nama": "Kaos Polos Cotton Combed",
-            "alias": ["kaos polos", "kaos combed", "baju polos", "kaos"],
-            "varian": ["Hitam, M", "Hitam, L", "Hitam, XL", "Putih, M", "Putih, L", "Navy, XL", "Sage, L", "Maroon, M", "Abu Misty, L"],
-            "catatan": ["jangan salah ukuran ya", "bahan yg 30s", "bahan 24s ya min", None, None, None],
-        },
-        {
-            "nama": "Hoodie Fleece Oversize",
-            "alias": ["hoodie", "hoodie oversize", "jaket hoodie", "sweater hoodie"],
-            "varian": ["Hitam, XL", "Abu Tua, L", "Cream, M", "Navy, XL", "Coksu, L", "Hijau Botol, L"],
-            "catatan": ["yg resleting ya", "tanpa resleting", "packing rapi buat kado", None, None],
-        },
-        {
-            "nama": "Celana Chino Panjang",
-            "alias": ["celana chino", "chino panjang", "celana chinos", "chinos"],
-            "varian": ["Khaki, 30", "Hitam, 32", "Abu, 31", "Mocca, 30", "Navy, 34", "Cream, 29"],
-            "catatan": ["cutting slimfit", "cutting reguler", None, None, None],
-        },
-        {
-            "nama": "Gamis Crinkle Airflow",
-            "alias": ["gamis crinkle", "gamis", "gamis airflow", "dress gamis"],
-            "varian": ["Sage, L", "Mocca, M", "Hitam, XL", "Dusty Pink, M", "Denim, L", "Terracotta, XL"],
-            "catatan": ["busui friendly ya", "yg panjang 140cm", None, None, None],
-        },
-        {
-            "nama": "Jilbab Pashmina Ceruty",
-            "alias": ["pashmina", "jilbab pashmina", "hijab pashmina", "kerudung pashmina"],
-            "varian": ["Hitam", "Milo", "Broken White", "Dusty Pink", "Taupe", "Sage", "Navy"],
-            "catatan": ["tepi jahit rapi", "yg panjang 180cm", None, None, None],
-        },
-        {
-            "nama": "Kemeja Flanel Kotak",
-            "alias": ["kemeja flanel", "flanel", "baju flanel", "kemeja kotak"],
-            "varian": ["Merah Hitam, L", "Biru Navy, XL", "Hijau Hitam, M", "Abu Putih, L"],
-            "catatan": ["lengan panjang", None, None, None],
-        },
-        {
-            "nama": "Totebag Kanvas Resleting",
-            "alias": ["totebag", "totebag kanvas", "tas totebag"],
-            "varian": ["Broken White", "Hitam", "Cream", "Army"],
-            "catatan": ["pakai resleting ya", None, None, None],
-        },
-        {
-            "nama": "Topi Baseball Polos",
-            "alias": ["topi baseball", "topi polos", "topi"],
-            "varian": ["Hitam", "Navy", "Cream", "Army", "Maroon"],
-            "catatan": ["pengait besi", None, None, None],
-        },
-        {
-            "nama": "Rok Plisket Premium",
-            "alias": ["rok plisket", "plisket", "rok"],
-            "varian": ["Hitam", "Milo", "Coksu", "Abu Muda", "Putih"],
-            "catatan": ["yg bahan tebel ga nerawang", None, None, None],
-        },
-        {
-            "nama": "Sandal Selop Karet",
-            "alias": ["sandal selop", "sendal selop", "sandal"],
-            "varian": ["Hitam, 40", "Hitam, 42", "Cream, 38", "Putih, 39", "Coklat, 41"],
-            "catatan": ["pastikan size sesuai ya", None, None, None],
-        },
+EVENTS_BY_CATEGORY = {
+    "kuliah_akademik": [
+        {"nama": "Kelas Pengganti Machine Learning", "alias": ["kelas pengganti ML", "kls pengganti machine learning", "kuliah pengganti ML"]},
+        {"nama": "Kuis Algoritma dan Struktur Data", "alias": ["kuis ASD", "quiz struktur data", "kuis algoritma"]},
+        {"nama": "Praktikum Basis Data", "alias": ["praktikum basdat", "prak basis data", "lab basdat"]},
+        {"nama": "Bimbingan Skripsi", "alias": ["bimbingan skripsi", "bimbingan TA", "konsultasi skripsi"]},
+        {"nama": "Presentasi Proyek Besar GenAI", "alias": ["presentasi tubes GenAI", "demo proyek GenAI", "presentasi besar GenAI"]},
+        {"nama": "Asistensi Pemrograman Web", "alias": ["asistensi pemweb", "asistensi web", "tutor pemweb"]},
+        {"nama": "Ujian Tengah Semester Kalkulus", "alias": ["UTS Kalkulus", "ujian tengah semester kalkulus"]},
+        {"nama": "Responsi Sistem Operasi", "alias": ["responsi sisop", "responsi OS", "responsi sistem operasi"]},
     ],
-    "kuliner": [
-        {
-            "nama": "Ayam Geprek Sambal Bawang",
-            "alias": ["ayam geprek", "geprek", "paket ayam geprek"],
-            "varian": ["Level 1", "Level 2", "Level 3", "Level 5", "Original", "Keju Mozzarella"],
-            "catatan": ["sambel dipisah", "minta dada ya", "minta paha atas", "tanpa timun", "nasi setengah", None, None],
-        },
-        {
-            "nama": "Es Kopi Susu Gula Aren",
-            "alias": ["es kopi susu", "kopi susu gula aren", "kopsus aren", "es kopsus"],
-            "varian": ["Regular", "Large", "Botol 500ml", "Botol 1L"],
-            "catatan": ["less sugar", "less ice", "es dipisah", "normal sugar", "oatmilk", None, None],
-        },
-        {
-            "nama": "Bakso Urat Komplit",
-            "alias": ["bakso urat", "baso urat", "bakso komplit"],
-            "varian": ["Pedas", "Original", "Jumbo"],
-            "catatan": ["kuah dipisah", "tanpa mie kuning", "banyakin seledri", "tanpa bawang goreng", None, None],
-        },
-        {
-            "nama": "Seblak Ceker Komplit",
-            "alias": ["seblak ceker", "seblak komplit", "seblak"],
-            "varian": ["Level 1", "Level 3", "Level 5", "Sedang"],
-            "catatan": ["kuah agak banyak", "tanpa kencur terlalu kuat", "extra kerupuk", None, None],
-        },
-        {
-            "nama": "Nasi Goreng Kampung",
-            "alias": ["nasgor kampung", "nasi goreng", "nasgor"],
-            "varian": ["Pedas", "Sedang", "Tidak Pedas", "Telur Dadar", "Telur Ceplok"],
-            "catatan": ["tanpa acar", "telur setengah matang", "gak pake kecap banyak", None, None],
-        },
-        {
-            "nama": "Dimsum Ayam Udang",
-            "alias": ["dimsum ayam", "dimsum", "dimsum mentai"],
-            "varian": ["Isi 4", "Isi 8", "Isi 10", "Mentai Isi 6"],
-            "catatan": ["saos chili oil banyakin", "minta mayones dipisah", None, None],
-        },
-        {
-            "nama": "Matcha Latte",
-            "alias": ["matcha latte", "es matcha", "matcha"],
-            "varian": ["Iced Regular", "Iced Large", "Hot"],
-            "catatan": ["less sugar", "less ice", "extra matcha", None, None],
-        },
-        {
-            "nama": "Sate Taichan",
-            "alias": ["sate taichan", "taichan"],
-            "varian": ["Full Daging", "Campur Kulit", "Full Kulit"],
-            "catatan": ["sambel dipisah", "tambah lontong", "jeruk nipis extra", None, None],
-        },
-        {
-            "nama": "Martabak Manis",
-            "alias": ["martabak manis", "terang bulan", "martabak"],
-            "varian": ["Coklat Keju", "Kacang Coklat", "Keju Susu", "Pandan Keju"],
-            "catatan": ["potong kecil2", "mentega jangan terlalu banyak", "susu kental manis normal", None, None],
-        },
+    "organisasi_kampus": [
+        {"nama": "Rapat Koordinasi Panitia Ospek", "alias": ["rapat panitia ospek", "rakor ospek", "rapat koordinasi ospek"]},
+        {"nama": "Technical Meeting Lomba Hackathon", "alias": ["TM lomba hackathon", "technical meeting hackathon", "TM hackathon"]},
+        {"nama": "Rapat Bulanan Himpunan Informatika", "alias": ["rapat himpunan", "rapat bulanan HMIF", "rakor hima"]},
+        {"nama": "Briefing Open Recruitment UKM", "alias": ["briefing oprec UKM", "briefing panitia oprec", "rapat oprec"]},
+        {"nama": "Evaluasi Program Kerja Divisi Acara", "alias": ["evaluasi proker acara", "eval divisi acara", "rapat evaluasi proker"]},
+        {"nama": "Gladi Bersih Seminar Nasional", "alias": ["gladi bersih semnas", "GR seminar nasional", "gladi resik acara"]},
+        {"nama": "Wawancara Calon Pengurus BEM", "alias": ["wawancara BEM", "interview calon pengurus BEM", "seleksi BEM"]},
     ],
-    "frozen_food": [
-        {
-            "nama": "Risol Mayo Frozen",
-            "alias": ["risol mayo", "risoles mayo", "risol mayo frozen"],
-            "varian": ["Isi 5", "Isi 10", "Smoked Beef Isi 6", "Pedas Isi 5"],
-            "catatan": ["yg masih beku ya", "packing ice gel", None, None, None],
-        },
-        {
-            "nama": "Baso Aci Tulang Rangu",
-            "alias": ["baso aci", "boci tulang rangu", "boci", "bakso aci"],
-            "varian": ["Original", "Pedas Jeletot", "Geprek"],
-            "catatan": ["pilus jangan sampai lupa", None, None, None],
-        },
-        {
-            "nama": "Cireng Rujak Frozen",
-            "alias": ["cireng rujak", "cireng bumbu rujak", "cireng frozen"],
-            "varian": ["Isi 10", "Isi 20", "Keju Isi 10"],
-            "catatan": ["bumbu rujak pedes", None, None, None],
-        },
-        {
-            "nama": "Pempek Kapal Selam Frozen",
-            "alias": ["pempek kapal selam", "pempek frozen", "pempek"],
-            "varian": ["Paket Kecil Isi 5", "Paket Besar Isi 3", "Mix Isi 10"],
-            "catatan": ["cuko yg pedes ya", "cuko dipisah botol", None, None],
-        },
-        {
-            "nama": "Kebab Mini Frozen",
-            "alias": ["kebab mini", "kebab frozen", "kebab"],
-            "varian": ["Original Isi 10", "Pedas Isi 10", "Keju Isi 10"],
-            "catatan": ["tanpa sayur", None, None, None],
-        },
-        {
-            "nama": "Cimol Bojot",
-            "alias": ["cimol bojot", "cimol", "cimol bawang"],
-            "varian": ["Original", "Pedas", "Extra Daun Jeruk"],
-            "catatan": ["bumbu dipisah ya min", None, None, None],
-        },
-        {
-            "nama": "Corndog Mozzarella Frozen",
-            "alias": ["corndog moza", "corndog mozzarella", "corndog"],
-            "varian": ["Full Moza", "Sosis Moza", "Coklat"],
-            "catatan": ["minta saos tomat sama mayo", None, None, None],
-        },
+    "kerja_kantor": [
+        {"nama": "Weekly Sync Tim Produk", "alias": ["weekly sync tim produk", "sync mingguan produk", "meeting weekly produk"]},
+        {"nama": "Sprint Review dan Demo", "alias": ["sprint review", "demo sprint", "review sprint"]},
+        {"nama": "Daily Standup Engineering", "alias": ["daily standup", "standup tim eng", "standup pagi"]},
+        {"nama": "Presentasi Proposal Klien", "alias": ["presentasi klien", "pitching proposal klien", "meeting sama klien"]},
+        {"nama": "Townhall Perusahaan Q4", "alias": ["townhall Q4", "townhall kantor", "all hands meeting"]},
+        {"nama": "Onboarding Karyawan Baru", "alias": ["onboarding anak baru", "sesi onboarding", "orientasi karyawan baru"]},
+        {"nama": "Review Desain UI/UX Aplikasi", "alias": ["design review", "review UI/UX", "bahas desain aplikasi"]},
     ],
-    "skincare": [
-        {
-            "nama": "Sunscreen Gel SPF 50",
-            "alias": ["sunscreen gel", "sunscreen spf 50", "sunscreen", "ss spf 50"],
-            "varian": ["30ml", "50ml"],
-            "catatan": ["yg exp masih lama ya", "bubble wrap tebel", None, None],
-        },
-        {
-            "nama": "Serum Niacinamide 10%",
-            "alias": ["serum niacinamide", "niacinamide", "serum niac"],
-            "varian": ["20ml", "30ml"],
-            "catatan": ["pastikan segel utuh", None, None, None],
-        },
-        {
-            "nama": "Moisturizer Ceramide",
-            "alias": ["moisturizer ceramide", "moist ceramide", "pelembab ceramide"],
-            "varian": ["30g", "50g", "Refill 50g"],
-            "catatan": ["packing aman jgn bocor", None, None, None],
-        },
-        {
-            "nama": "Facial Wash Gentle",
-            "alias": ["facial wash", "sabun muka gentle", "fw gentle"],
-            "varian": ["100ml", "150ml", "Travel 50ml"],
-            "catatan": ["yg low pH", None, None, None],
-        },
-        {
-            "nama": "Lip Tint Glossy",
-            "alias": ["lip tint", "liptint glossy", "liptint"],
-            "varian": ["01 Berry", "02 Peach", "03 Terracotta", "04 Mauve", "05 Brick Red"],
-            "catatan": ["jangan ketuker shade ya", None, None, None],
-        },
-        {
-            "nama": "Micellar Water",
-            "alias": ["micellar water", "micellar", "pembersih makeup"],
-            "varian": ["Pink 125ml", "Biru 125ml", "Pink 400ml"],
-            "catatan": ["tutup dilakban biar ga tumpah", None, None, None],
-        },
-        {
-            "nama": "Parfum Eau De Parfum",
-            "alias": ["parfum edp", "parfum", "minyak wangi"],
-            "varian": ["Vanilla 30ml", "Baccarat 30ml", "Fresh Cotton 50ml", "Woody 50ml"],
-            "catatan": ["packing ekstra bubble wrap", None, None, None],
-        },
+    "komunitas_seminar": [
+        {"nama": "Webinar Pengenalan Local LLM", "alias": ["webinar local LLM", "webinar AI & LLM", "sharing session LLM"]},
+        {"nama": "Workshop UI/UX Figma Dasar", "alias": ["workshop figma", "workshop UI/UX", "pelatihan figma"]},
+        {"nama": "Bootcamp Python untuk Data Science", "alias": ["bootcamp python", "kelas data science", "bootcamp DS"]},
+        {"nama": "Talkshow Karir Software Engineer", "alias": ["talkshow karir SWE", "talkshow tech career", "bedah karir IT"]},
+        {"nama": "Meetup Komunitas Open Source Bandung", "alias": ["meetup open source", "kopdar komunitas OSS", "meetup dev bandung"]},
+        {"nama": "Kelas Persiapan Sertifikasi Cloud", "alias": ["kelas sertifikasi cloud", "study jam cloud", "belajar bareng cloud"]},
     ],
-    "aksesoris_gadget": [
-        {
-            "nama": "Kabel Data Type-C Fast Charging",
-            "alias": ["kabel type c", "kabel data type-c", "kabel charger type c", "kabel fast charging"],
-            "varian": ["1 Meter", "2 Meter", "Hitam 1m", "Putih 2m"],
-            "catatan": ["yg support 65W ya", "pastikan dites dulu", None, None],
-        },
-        {
-            "nama": "Case HP Silikon",
-            "alias": ["case hp", "casing hp", "softcase"],
-            "varian": ["iPhone 13 Hitam", "iPhone 14 Clear", "Samsung A54 Navy", "Redmi Note 12 Hitam", "iPhone 11 Lilac"],
-            "catatan": ["yg ada pelindung kamera", None, None, None],
-        },
-        {
-            "nama": "Tempered Glass Anti Spy",
-            "alias": ["tempered glass", "tg anti spy", "anti gores privacy"],
-            "varian": ["iPhone 13", "iPhone 15", "Samsung S23", "Redmi Note 13", "Poco X6"],
-            "catatan": ["packing dus biar ga pecah", None, None, None],
-        },
-        {
-            "nama": "Earphone TWS Bluetooth",
-            "alias": ["tws", "earphone tws", "headset bluetooth"],
-            "varian": ["Putih", "Hitam", "Biru Muda"],
-            "catatan": ["cek nyala kiri kanan sebelum kirim", None, None, None],
-        },
-        {
-            "nama": "Powerbank 10000mAh",
-            "alias": ["powerbank", "pb 10000mah", "power bank"],
-            "varian": ["Hitam", "Putih", "Hijau Pastel"],
-            "catatan": ["yg udah ada kabel built-in", None, None, None],
-        },
-        {
-            "nama": "Stand HP Lipat Meja",
-            "alias": ["stand hp", "holder hp meja", "dudukan hp"],
-            "varian": ["Hitam", "Putih", "Pink"],
-            "catatan": ["yg kokoh buat tablet jg", None, None, None],
-        },
+    "nongkrong_sosial": [
+        {"nama": "Kerja Kelompok Tugas Akhir", "alias": ["kerkel tugas", "kerja kelompok", "nugas bareng"]},
+        {"nama": "Main Futsal Bareng Angkatan", "alias": ["futsal bareng", "main futsal", "sparing futsal"]},
+        {"nama": "Buka Puasa Bersama Kelas", "alias": ["bukber kelas", "buka bersama", "bukber angkatan"]},
+        {"nama": "Badminton Rutin Mingguan", "alias": ["badminton bareng", "tepok bulu", "mabar badminton"]},
+        {"nama": "Makan Malam Perpisahan Magang", "alias": ["dinner perpisahan", "makan malam bareng", "farewell dinner"]},
+        {"nama": "Nongkrong & Ngopi Bareng", "alias": ["ngopi bareng", "nongkrong santai", "kumpul ngopi"]},
     ],
-    "kue_hampers": [
-        {
-            "nama": "Brownies Panggang Fudgy",
-            "alias": ["brownies panggang", "brownies fudgy", "brownies"],
-            "varian": ["20x10 Almond", "20x20 Mix Topping", "20x10 Keju", "20x20 Choco Chip"],
-            "catatan": ["potong jadi 18 kotak", "tambah kartu ucapan ultah", "tulisan Happy Birthday di atasnya", None, None],
-        },
-        {
-            "nama": "Nastar Wisman",
-            "alias": ["nastar wisman", "nastar", "kue nastar"],
-            "varian": ["Toples 250g", "Toples 500g", "Jar 600ml"],
-            "catatan": ["packing bubble wrap tebal jgn hancur", None, None, None],
-        },
-        {
-            "nama": "Kastengel Keju Edam",
-            "alias": ["kastengel", "kastengel keju", "kue keju"],
-            "varian": ["Toples 250g", "Toples 500g"],
-            "catatan": ["yg fresh baru matang", None, None, None],
-        },
-        {
-            "nama": "Bolu Gulung Pandan",
-            "alias": ["bolu gulung pandan", "bolu gulung", "bolgul pandan"],
-            "varian": ["Isi Keju", "Isi Krim Mocca", "Isi Coklat"],
-            "catatan": ["kirim pagi ya", None, None, None],
-        },
-        {
-            "nama": "Donat Kentang",
-            "alias": ["donat kentang", "donat", "donat kampung"],
-            "varian": ["Isi 6 Mix", "Isi 12 Gula Halus", "Isi 6 Meses Keju"],
-            "catatan": ["gula halus dipisah", None, None, None],
-        },
-        {
-            "nama": "Hampers Kue Kering",
-            "alias": ["hampers kue", "hampers lebaran", "paket hampers"],
-            "varian": ["Isi 2 Toples", "Isi 3 Toples", "Isi 4 Toples"],
-            "catatan": ["tulis kartu ucapan Dari Keluarga Budi", "pita warna hijau", None, None],
-        },
+    "keluarga_rt": [
+        {"nama": "Kerja Bakti Lingkungan RT 03", "alias": ["kerja bakti RT 03", "gotong royong warga", "bersih-bersih komplek"]},
+        {"nama": "Arisan Bulanan Ibu-Ibu RT", "alias": ["arisan RT", "arisan bulanan ibu2", "kumpul arisan"]},
+        {"nama": "Rapat Persiapan 17 Agustusan", "alias": ["rapat panitia 17an", "rapat karang taruna 17an", "bahas lomba 17 agustus"]},
+        {"nama": "Pengajian Rutin Malam Jumat", "alias": ["pengajian rutin", "yasinan warga", "pengajian malam jumat"]},
+        {"nama": "Kumpul Keluarga Besar", "alias": ["kumpul keluarga besar", "silaturahmi keluarga", "makan siang keluarga"]},
+        {"nama": "Posyandu Balita RW 05", "alias": ["posyandu RW 05", "jadwal posyandu", "imunisasi posyandu"]},
     ],
 }
 
-NAMES = [
-    "Rina", "Budi Santoso", "Siti Nurhaliza", "Dimas Pratama", "Aulia Putri",
-    "Fajar Nugroho", "Nadia Kusuma", "Rizky Ramadhan", "Dewi Lestari", "Hendra Wijaya",
-    "Putri Ayu", "Reza Mahendra", "Intan Permata", "Bagas Saputra", "Tari Wulandari",
-    "Yusuf Hakim", "Anisa Rahma", "Galih Setiawan", "Lina Marlina", "Arif Hidayat",
-    "Maya Sari", "Ilham Kurniawan", "Nabila Zahra", "Kevin Tanuwijaya", "Salsaabila",
-    "Taufik Ismail", "Vina Oktaviani", "Dandi Permana", "Melati Puspa", "Raka Aditya",
-    "Citra Kirana", "Eko Prasetyo", "Wulan Guritno", "Bayu Segara", "fitri handayani",
-    "Agung Laksono", "Shinta Dewi", "Farhan Akbar", "Tiara Andini", "Iqbal Maulana",
+LOCATIONS_BY_CATEGORY = {
+    "kuliah_akademik": [
+        "TULT 0708", "Gedung GKU Lt. 3 Ruang 305", "Lab Komputer IF-2", "Ruang Rapat Dekanat",
+        "Zoom Meeting", "Google Meet", "Perpustakaan Open Library", "Auditorium Damar",
+    ],
+    "organisasi_kampus": [
+        "Sekretariat HMIF", "TULT 0612", "Student Center Lt. 2", "Gazebo Fakultas Informatika",
+        "Zoom Meeting", "Discord Server Panitia", "Aula Gedung Bangkit",
+    ],
+    "kerja_kantor": [
+        "Meeting Room B Lt. 4", "Zoom Meeting", "Google Meet", "Microsoft Teams",
+        "Ruang Konferensi Utama", "Co-working Space Dago", "Kantor Cabang Sudirman",
+    ],
+    "komunitas_seminar": [
+        "Zoom Meeting", "YouTube Live", "Auditorium Telkom University", "Bandung Creative Hub",
+        "Google Meet", "Ruang Seminar Gedung A",
+    ],
+    "nongkrong_sosial": [
+        "Kafe Kopi Kenangan Bojongsoang", "Lapangan Futsal Progresif", "GOR Badminton Buah Batu",
+        "Warkop Upnormal Cihampelas", "Restoran Ampera Soekarno Hatta", "Kantin Asrama Putra",
+    ],
+    "keluarga_rt": [
+        "Balai Warga RT 03", "Masjid Al-Ikhlas Komplek", "Rumah Pak RT (Blok C4)",
+        "Lapangan Voli RW 05", "Rumah Nenek di Antapani", "Pendopo Kelurahan",
+    ],
+}
+
+PICS = [
+    "Budi", "Bu Ratna", "Pak Hendra", "Kak Nisa", "Rizky", "Dina", "Pak RT",
+    "Mba Tari", "Mas Fajar", "Aulia", "Bang Reza", "Teh Sinta", "Kevin",
+    "Dimas", "Pak Agus", "Bu Dewi", "Panitia Acara", "Ketua Kelas",
 ]
 
-ADDRESSES = [
-    "Jl. Melati No. 5, Coblong, Bandung",
-    "Jl. Telekomunikasi No. 1, Bojongsoang, Kab. Bandung",
-    "Perum Buah Batu Regency Blok C4 No. 12, Bandung",
-    "Kost Putri Mawar, Jl. Sukabirus No. 23, Dayeuhkolot, Bandung",
-    "Jl. Sudirman No. 45, Jakarta Selatan",
-    "Apartemen Kalibata City Tower Damar Lt. 8, Jakarta Selatan",
-    "Jl. Margonda Raya No. 108, Depok",
-    "Komplek Bintaro Jaya Sektor 7 Blok B2, Tangerang Selatan",
-    "Jl. Ahmad Yani No. 88, Bekasi Barat",
-    "Jl. Pajajaran No. 17, Bogor Tengah",
-    "Jl. Malioboro No. 32, Yogyakarta",
-    "Jl. Kaliurang KM 7, Sleman, DIY",
-    "Jl. Pemuda No. 54, Semarang Tengah",
-    "Jl. Darmo Permai Selatan No. 19, Surabaya",
-    "Perum Graha Famili Blok F10, Surabaya Barat",
-    "Jl. Soekarno Hatta No. 77, Malang",
-    "Jl. Diponegoro No. 14, Denpasar, Bali",
-    "Jl. Pettarani No. 21, Makassar",
-    "Jl. Gatot Subroto No. 66, Medan",
-    "Jl. Merdeka No. 12, RT 03/RW 05, Cimahi",
-    "Gg. Hj. Umar No. 9, Sukapura, Bandung",
-    "Jl. Antapani Lama No. 41, Bandung",
-    "Jl. Dago Asri II No. 8, Bandung",
-    "Perum Citra Indah Blok M5 No. 3, Jonggol, Bogor",
-    "Jl. Raya Darmo No. 102, Surabaya",
-    "Kost Putra Jaya Jl. Pogung Baru No. 15, Sleman",
-    "Jl. Veteran No. 28, Solo",
-    "Jl. Slamet Riyadi No. 90, Surakarta",
-    "Jl. Teuku Umar No. 11, Bandar Lampung",
-    "Jl. Jend. Sudirman No. 50, Palembang",
+NOTES_BY_CATEGORY = {
+    "kuliah_akademik": ["bawa laptop", "wajib hadir", "open book", "jangan telat", "kumpulkan laporan sebelum mulai", "absen dibuka 15 menit", None, None],
+    "organisasi_kampus": ["pakai PDH/jahim", "bawa laptop dan catatan progres", "wajib datang semua divisi", "konsumsi disediakan", "link menyusul di grup", None, None],
+    "kerja_kantor": ["siapkan update progres masing-masing", "slide presentasi dikumpulkan H-1", "wajib on-cam", "agenda terlampir di email", None, None],
+    "komunitas_seminar": ["gratis e-sertifikat", "kuota terbatas", "instal Python sebelumnya", "link Zoom dikirim 30 menit sebelum acara", None, None],
+    "nongkrong_sosial": ["patungan 35rb per orang", "dresscode hitam/putih", "bawa raket sendiri", "jangan ngaret ya", "bayar di tempat", None, None],
+    "keluarga_rt": ["bawa peralatan kebersihan", "iuran 20rb", "ajak anggota keluarga", "snack disediakan panitia", None, None],
+}
+
+# (raw_text_variants, normalized_date)
+DATES = [
+    (["besok", "bsk", "besok ya"], "Besok"),
+    (["lusa"], "Lusa"),
+    (["hari ini", "hr ini", "nanti"], "Hari ini"),
+    (["Jumat ini", "jumat besok"], "Jumat ini"),
+    (["Sabtu depan", "sabtu besok"], "Sabtu depan"),
+    (["Minggu pagi", "hari Minggu"], "Minggu"),
+    (["12 Desember 2026", "12/12/2026", "tgl 12 Des 2026"], "2026-12-12"),
+    (["15 Desember 2026", "15/12/2026", "15 Des 2026"], "2026-12-15"),
+    (["18 Desember 2026", "18-12-2026", "tgl 18 Des 2026"], "2026-12-18"),
+    (["20 Desember 2026", "20/12/2026", "20 Des 2026"], "2026-12-20"),
+    (["5 Januari 2027", "05/01/2027", "tgl 5 Jan 2027"], "2027-01-05"),
+    (["10 Januari 2027", "10/01/2027", "10 Jan 2027"], "2027-01-10"),
+    (["14 Februari 2027", "14/02/2027", "14 Feb 2027"], "2027-02-14"),
+    (["Senin, 14 Desember", "Senin 14 Des"], "Senin, 14 Desember"),
+    (["Rabu, 16 Desember", "Rabu 16 Des"], "Rabu, 16 Desember"),
+    (["Kamis, 17 Desember", "Kamis 17 Des"], "Kamis, 17 Desember"),
+    (["Sabtu, 19 Desember", "Sabtu 19 Des"], "Sabtu, 19 Desember"),
 ]
 
-COURIERS = [
-    ("JNE", ["jne", "JNE", "jne reg", "JNE YES", "jne reguler"]),
-    ("J&T", ["jnt", "J&T", "j&t", "JNT Express"]),
-    ("SiCepat", ["sicepat", "SiCepat", "si cepat", "sicepat halu"]),
-    ("AnterAja", ["anteraja", "AnterAja", "anter aja"]),
-    ("GoSend", ["gosend", "gosen", "GoSend", "gojek", "gosend sameday", "gosend instant"]),
-    ("GrabExpress", ["grab", "grabexpress", "grab express", "grab sameday"]),
-    ("SPX", ["spx", "SPX", "shopee express"]),
-    ("Pos Indonesia", ["pos", "pos indonesia", "kantor pos"]),
-    ("Pickup", ["ambil sendiri", "pickup", "pick up", "ambil di toko"]),
+# (raw_start, norm_start, raw_end_or_None, norm_end_or_None)
+TIMES_STANDARD = [
+    ("08.00 WIB", "08:00", "10.00 WIB", "10:00"),
+    ("09:00", "09:00", "11:00", "11:00"),
+    ("09.30 WIB", "09:30", "11.30 WIB", "11:30"),
+    ("10.00", "10:00", "12.00", "12:00"),
+    ("13.00 WIB", "13:00", "15.00 WIB", "15:00"),
+    ("13:30", "13:30", "15:30", "15:30"),
+    ("14.00 WIB", "14:00", "16.00 WIB", "16:00"),
+    ("15.30", "15:30", "17.00", "17:00"),
+    ("16.30 WIB", "16:30", "18.00 WIB", "18:00"),
+    ("19.00 WIB", "19:00", "21.00 WIB", "21:00"),
+    ("19:30", "19:30", "21:00", "21:00"),
+    ("20.00 WIB", "20:00", "22.00 WIB", "22:00"),
 ]
 
-PAYMENTS = [
-    ("COD", ["cod", "COD", "bayar di tempat", "bayar ditempat", "cash on delivery"]),
-    ("Transfer", ["tf", "trf", "transfer", "tf bca", "transfer bri", "tf mandiri", "transfer bank"]),
-    ("QRIS", ["qris", "QRIS", "scan qris", "bayar qris"]),
-    ("E-Wallet", ["gopay", "ovo", "dana", "shopeepay", "bayar pake dana", "pake gopay", "tf ovo"]),
+TIMES_LISAN = [
+    ("jam 8 pagi", "08:00", "jam 10 pagi", "10:00"),
+    ("jam 9 pagi", "09:00", None, None),
+    ("setengah 10 pagi", "09:30", None, None),
+    ("jam 1 siang", "13:00", "jam 3 sore", "15:00"),
+    ("setengah 2 siang", "13:30", None, None),
+    ("jam 2 siang", "14:00", "jam 4 sore", "16:00"),
+    ("jam 3 sore", "15:00", "jam 5 sore", "17:00"),
+    ("jam 4 sore", "16:00", None, None),
+    ("setengah 5 sore", "16:30", "jam 6 sore", "18:00"),
+    ("jam 7 malam", "19:00", "jam 9 malam", "21:00"),
+    ("setengah 8 malam", "19:30", None, None),
+    ("jam 8 malem", "20:00", "jam 10 malem", "22:00"),
 ]
 
-GENERAL_NOTES = [
-    "kirim sore ya min",
-    "tolong dikirim hari ini",
-    "packing bubble wrap tebal",
-    "jangan lupa struknya",
-    "kalau kosong kabarin dulu ya",
-    "titip di satpam kalau ga ada orang",
-    "telepon dulu sebelum kurir sampai",
-    "buat kado, harga jangan dicantumin",
-    "kirim besok pagi jam 9",
-    "minta free ongkir kalau bisa hehe",
-    "pastikan barang dicek dulu sebelum kirim",
-    "alamat patokannya depan masjid",
-]
-
-GREETINGS_SANTAI = [
-    "Halo min,", "Halo kak,", "Min,", "Kak,", "Permisi kak,", "P min,",
-    "Assalamualaikum kak,", "Siang min,", "Pagi kak,", "Malam min,",
-    "Halo gan,", "Sis,", "Bang,", "Teh,", "Mas,",
-]
-
-GREETINGS_FORMAL = [
-    "Selamat pagi admin,", "Selamat siang admin,", "Selamat sore admin,",
-    "Halo admin,", "Permisi admin,", "Assalamualaikum warahmatullahi wabarakatuh,",
-]
-
-QTY_WORDS = [
-    (1, ["1", "satu", "sebiji", "sebungkus", "1 pcs", "1 buah"]),
-    (2, ["2", "dua", "2 pcs", "2 buah", "2 biji"]),
-    (3, ["3", "tiga", "3 pcs", "3 buah"]),
-    (4, ["4", "empat", "4 pcs"]),
-    (5, ["5", "lima", "5 pcs"]),
-    (6, ["6", "enam", "setengah lusin", "6 pcs"]),
-    (12, ["12", "selusin", "1 lusin"]),
-]
-
-NON_ORDER_CHATS = [
-    "min kaos polos hitam size L masih ready gak?",
-    "kak ini buka sampe jam berapa ya?",
-    "halo admin, ongkir ke surabaya kira-kira berapa ya?",
-    "permisi min, resi pesanan saya kemarin kok belum update ya?",
-    "kak brownies panggang tahan berapa hari di suhu ruang?",
-    "min bisa COD gak ke daerah bekasi?",
-    "halo kak, bedanya bahan 24s sama 30s apa ya?",
-    "p min",
-    "assalamualaikum kak, mau tanya dulu boleh?",
-    "harga grosir minimal beli berapa pcs ya min?",
-    "kak, gamis crinkle warna sage ada yg ukuran XXL gak?",
-    "min toko offline-nya di bandung sebelah mana ya?",
-    "terima kasih kak paketnya sudah sampai dengan aman!",
-    "halo min, kalau pesan hari ini dikirim kapan?",
-    "kak lip tint shade 03 cocok buat kulit sawo matang gak?",
-    "min maaf mau cancel pesanan yg tadi bisa?",
-    "kak ada promo gratis ongkir hari ini gak?",
-    "halo sis, risol mayo isi 10 harganya berapa?",
-    "min kabel type-c ini bisa buat samsung a54 gak?",
-    "kak tolong cek dm instagram ya saya udah kirim bukti transfer",
-    "permisi, produk sunscreen ini sudah BPOM belum?",
-    "min bakso aci pedes banget gak level standarnya?",
-    "kak pashmina broken white nerawang gak bahannya?",
-    "halo, apakah menerima reseller atau dropship?",
-    "min barang saya salah kirim warna nih, gimana retur-nya?",
-    "kak donat kentang bisa request tanpa topping gula?",
-    "siang min, kalau ambil langsung ke toko bisa jam berapa?",
-    "kak powerbank 10000mah garansinya berapa bulan?",
-    "halo admin, nastar wisman ready stock atau PO dulu ya?",
-    "min minta pricelist hampers lebaran dong",
+NON_EVENT_CHATS = [
+    "guys tugas matkul ML udah ada yg kelar blm?",
+    "wkwkwk ngakak banget sih ini",
+    "min link absennya kok error ya di aku?",
+    "otw ya bentar lagi nyampe nih",
+    "makasih banyak infonya kak!",
+    "halo semuanya, ada yg punya catatan kuliah kemarin gak?",
+    "izin bertanya pak, untuk format laporan pakai Times New Roman ya?",
+    "siap laksanakan komandan!",
+    "yg tadi nitip gorengan transfer ke gopay aku ya",
+    "punten, ada yg lihat botol minum warna biru di lab?",
+    "alhamdulillah nilai UTS udah keluar guys",
+    "mantap banget presentasinya tadi!",
+    "maaf baru bales, hp aku tadi lowbat",
+    "boleh minta tolong share PPT materi pertemuan 7?",
+    "aku izin gabisa ikut dulu ya, lagi kurang enak badan",
+    "udah aku upload ke Google Drive ya file-nya",
+    "semangat semuanya buat UAS minggu depan!",
+    "btw wifi kampus lagi lemot gak sih hari ini?",
+    "noted kak, terima kasih banyak",
+    "ada yg mau bareng pulang ke arah buah batu?",
+    "tolong cek email masing-masing ya sudah saya kirim revisinya",
+    "kalian kelompok berapa aja nih?",
+    "oke siap, ditunggu kabarnya ya",
+    "maaf salah kirim grup hehe",
+    "halo pak, nilai praktikum modul 4 belum muncul di iGracias",
+    "barusan hujan deres banget di bojongsoang",
+    "jangan lupa isi kuesioner evaluasi dosen ya teman-teman",
+    "siapa yg kemarin pinjem charger type-c aku?",
+    "keren banget hasilnya, lanjutkan guys!",
+    "sama-sama, semoga lancar ya urusannya",
 ]
 
 
-def random_phone(rng: random.Random) -> tuple[str, str]:
-    """Return (raw_text_phone, clean_phone)."""
-    prefixes = ["0812", "0813", "0821", "0822", "0852", "0856", "0857", "0877", "0878", "0896", "0819"]
-    prefix = rng.choice(prefixes)
-    rest = "".join(str(rng.randint(0, 9)) for _ in range(8))
-    clean = prefix + rest
-    style = rng.choice(["plain", "dash", "space", "plus62"])
-    if style == "plain":
-        return clean, clean
-    elif style == "dash":
-        return f"{clean[:4]}-{clean[4:8]}-{clean[8:]}", clean
-    elif style == "space":
-        return f"{clean[:4]} {clean[4:8]} {clean[8:]}", clean
-    else:
-        return f"+62{clean[1:]}", clean
+def build_event_record(rng: random.Random, kategori: str, style: str) -> dict:
+    ev = rng.choice(EVENTS_BY_CATEGORY[kategori])
+    alias = rng.choice(ev["alias"])
+    nama_acara = ev["nama"]
 
-
-def sample_items(rng: random.Random, kategori: str, count: int, use_words: bool = False):
-    """Sample distinct products from a category (or mixed)."""
-    pool = list(CATALOG[kategori])
-    # Sometimes mix with another category for realistic multi-item orders
-    if count > 1 and rng.random() < 0.15:
-        other_kat = rng.choice(list(CATALOG.keys()))
-        pool = pool + list(CATALOG[other_kat])
-
-    chosen = rng.sample(pool, k=min(count, len(pool)))
-    items_json = []
-    items_text_parts = []
-
-    for prod in chosen:
-        alias = rng.choice(prod["alias"])
-        varian = rng.choice(prod["varian"]) if rng.random() < 0.85 else None
-        catatan = rng.choice(prod["catatan"]) if rng.random() < 0.4 else None
-
-        if use_words:
-            qty_val, word_opts = rng.choice(QTY_WORDS)
-            qty_str = rng.choice(word_opts)
-        else:
-            qty_val = rng.choices([1, 2, 3, 4, 5, 6], weights=[40, 30, 15, 7, 5, 3])[0]
-            qty_str = str(qty_val)
-
-        items_json.append({
-            "nama_produk": prod["nama"],
-            "varian": varian,
-            "qty": qty_val,
-            "catatan": catatan,
-        })
-
-        # Build natural item phrase
-        phrase_style = rng.choice(["qty_after", "qty_before", "x_notation"])
-        var_text = f" {varian}" if varian else ""
-        note_text = f" ({catatan})" if catatan else ""
-
-        if phrase_style == "qty_before":
-            part = f"{qty_str} {alias}{var_text}{note_text}"
-        elif phrase_style == "x_notation" and qty_str.isdigit():
-            part = f"{alias}{var_text} x{qty_str}{note_text}"
-        else:
-            qty_suffix = f"{qty_str} pcs" if qty_str.isdigit() else qty_str
-            part = f"{alias}{var_text} ({qty_suffix}){note_text}" if (varian and any(c.isdigit() for c in varian)) else f"{alias}{var_text} {qty_suffix}{note_text}"
-
-        items_text_parts.append(part)
-
-    return items_json, items_text_parts
-
-
-def join_items_text(parts: list[str], rng: random.Random) -> str:
-    if len(parts) == 1:
-        return parts[0]
-    if len(parts) == 2:
-        sep = rng.choice([" sama ", " sm ", " dan ", ", ", " + "])
-        return sep.join(parts)
-    sep = rng.choice([", ", " + "])
-    last_sep = rng.choice([", sama ", ", dan ", " sm "])
-    return sep.join(parts[:-1]) + last_sep + parts[-1]
-
-
-def build_chat(rng: random.Random, kategori: str, style: str) -> dict:
-    # Determine number of items
-    if style == "multi_item_kompleks":
-        n_items = rng.choice([2, 3, 4])
-    elif style == "parsial_minimal":
-        n_items = rng.choices([1, 2], weights=[75, 25])[0]
-    else:
-        n_items = rng.choices([1, 2, 3], weights=[50, 35, 15])[0]
-
-    use_words = style == "angka_kata"
-    items_json, items_parts = sample_items(rng, kategori, n_items, use_words=use_words)
-    items_text = join_items_text(items_parts, rng)
-
-    # Decide which optional fields are present based on style
     if style == "parsial_minimal":
-        has_name = rng.random() < 0.25
-        has_phone = rng.random() < 0.15
-        has_addr = rng.random() < 0.35
-        has_courier = rng.random() < 0.25
-        has_payment = rng.random() < 0.45
-        has_gen_note = rng.random() < 0.15
-    elif style == "form_wa":
-        has_name = True
-        has_phone = rng.random() < 0.9
-        has_addr = True
-        has_courier = rng.random() < 0.85
-        has_payment = rng.random() < 0.85
-        has_gen_note = rng.random() < 0.4
+        has_date = rng.random() < 0.75
+        has_time = rng.random() < 0.65
+        has_end = has_time and (rng.random() < 0.2)
+        has_loc = rng.random() < 0.5
+        has_pic = rng.random() < 0.2
+        has_note = rng.random() < 0.25
+    elif style == "broadcast_resmi":
+        has_date = True
+        has_time = True
+        has_end = rng.random() < 0.8
+        has_loc = True
+        has_pic = rng.random() < 0.85
+        has_note = rng.random() < 0.65
     else:
-        has_name = rng.random() < 0.7
-        has_phone = rng.random() < 0.55
-        has_addr = rng.random() < 0.85
-        has_courier = rng.random() < 0.7
-        has_payment = rng.random() < 0.8
-        has_gen_note = rng.random() < 0.35
+        has_date = rng.random() < 0.9
+        has_time = rng.random() < 0.85
+        has_end = has_time and (rng.random() < 0.45)
+        has_loc = rng.random() < 0.8
+        has_pic = rng.random() < 0.55
+        has_note = rng.random() < 0.5
 
-    nama = rng.choice(NAMES) if has_name else None
-    phone_raw, phone_clean = random_phone(rng) if has_phone else (None, None)
-    alamat = rng.choice(ADDRESSES) if has_addr else None
-    if has_courier:
-        kurir_std, kurir_aliases = rng.choice(COURIERS)
-        kurir_raw = rng.choice(kurir_aliases)
+    if has_date:
+        date_variants, date_norm = rng.choice(DATES)
+        date_raw = rng.choice(date_variants)
     else:
-        kurir_std, kurir_raw = None, None
-    if has_payment:
-        pay_std, pay_aliases = rng.choice(PAYMENTS)
-        pay_raw = rng.choice(pay_aliases)
+        date_raw, date_norm = None, None
+
+    if has_time:
+        if style == "waktu_lisan":
+            t_start_raw, t_start_norm, t_end_raw, t_end_norm = rng.choice(TIMES_LISAN)
+            if not has_end or t_end_raw is None:
+                t_end_raw, t_end_norm = None, None
+        else:
+            t_start_raw, t_start_norm, t_end_raw, t_end_norm = rng.choice(TIMES_STANDARD)
+            if not has_end:
+                t_end_raw, t_end_norm = None, None
     else:
-        pay_std, pay_raw = None, None
-    catatan_umum = rng.choice(GENERAL_NOTES) if has_gen_note else None
+        t_start_raw, t_start_norm, t_end_raw, t_end_norm = None, None, None, None
 
-    # Render chat text according to style
-    if style == "singkat_typo":
-        prefix = rng.choice(["min psn ", "kak order ", "mau psn ", "psn ", "min mau ", "order "])
-        chunks = [f"{prefix}{items_text}"]
-        if alamat:
-            chunks.append(rng.choice(["krm ke ", "kirim ", "almt "]) + alamat.lower())
-        if kurir_raw:
-            chunks.append(rng.choice(["pake ", "via ", "ekspedisi "]) + kurir_raw.lower())
-        if pay_raw:
-            chunks.append(rng.choice(["byr ", "bayar ", ""]) + pay_raw.lower())
-        if nama:
-            chunks.append(rng.choice(["an ", "a/n ", "nama "]) + nama.lower())
-        if phone_raw:
-            chunks.append(rng.choice(["hp ", "wa ", ""]) + phone_raw)
-        if catatan_umum:
-            chunks.append(catatan_umum.lower())
-        chat = " ".join(chunks)
+    lokasi = rng.choice(LOCATIONS_BY_CATEGORY[kategori]) if has_loc else None
+    pic = rng.choice(PICS) if has_pic else None
+    catatan = rng.choice(NOTES_BY_CATEGORY[kategori]) if has_note else None
 
-    elif style == "form_wa":
-        lines = [rng.choice(["Halo min mau order:", "Form Order:", "Kak ini format orderan saya ya", "Order kak:"])]
-        if nama:
-            lines.append(f"Nama: {nama}")
-        if phone_raw:
-            lines.append(f"No HP/WA: {phone_raw}")
-        lines.append("Pesanan: " + ", ".join(items_parts))
-        if alamat:
-            lines.append(f"Alamat: {alamat}")
-        if kurir_raw:
-            lines.append(f"Kurir: {kurir_raw}")
-        if pay_raw:
-            lines.append(f"Pembayaran: {pay_raw}")
-        if catatan_umum:
-            lines.append(f"Catatan: {catatan_umum}")
+    # Build time string
+    if t_start_raw and t_end_raw:
+        sep = rng.choice([" - ", " s.d. ", " sampai ", " s/d "])
+        time_phrase = f"{t_start_raw}{sep}{t_end_raw}"
+    elif t_start_raw:
+        prefix = "" if t_start_raw.startswith(("jam ", "setengah ")) else rng.choice(["jam ", "pukul "])
+        time_phrase = f"{prefix}{t_start_raw}"
+    else:
+        time_phrase = None
+
+    # Render chat according to style
+    if style == "broadcast_resmi":
+        header = rng.choice([
+            "Assalamualaikum Wr. Wb. Diinformasikan kepada seluruh peserta/anggota mengenai jadwal kegiatan berikut:",
+            "[PENGUMUMAN] Mohon perhatian, berikut detail jadwal kegiatan:",
+            "Halo teman-teman, mengingatkan agenda berikut ya:",
+            "INFO KEGIATAN:",
+        ])
+        lines = [header, f"Acara: {nama_acara}"]
+        if date_raw:
+            lines.append(f"Hari/Tanggal: {date_raw}")
+        if time_phrase:
+            lines.append(f"Waktu: {time_phrase}")
+        if lokasi:
+            lines.append(f"Tempat: {lokasi}")
+        if pic:
+            lines.append(f"CP/PIC: {pic}")
+        if catatan:
+            lines.append(f"Catatan: {catatan}")
         chat = "\n".join(lines)
 
-    elif style == "sopan_formal":
-        greet = rng.choice(GREETINGS_FORMAL)
-        verb = rng.choice(["saya ingin memesan", "saya mau order", "mohon diproses pesanan"])
-        sentences = [f"{greet} {verb} {items_text}."]
-        if alamat and kurir_raw:
-            sentences.append(f"Mohon dikirim ke {alamat} menggunakan {kurir_raw}.")
-        elif alamat:
-            sentences.append(f"Alamat pengiriman di {alamat}.")
-        elif kurir_raw:
-            sentences.append(f"Pengiriman melalui {kurir_raw}.")
-        if pay_raw:
-            sentences.append(f"Untuk pembayaran via {pay_raw}.")
-        if nama and phone_raw:
-            sentences.append(f"Atas nama {nama}, nomor WhatsApp {phone_raw}.")
-        elif nama:
-            sentences.append(f"Atas nama {nama}.")
-        elif phone_raw:
-            sentences.append(f"Nomor yang bisa dihubungi {phone_raw}.")
-        if catatan_umum:
-            sentences.append(f"Tambahan catatan: {catatan_umum}.")
-        chat = " ".join(sentences)
+    elif style == "singkat_typo":
+        greet = rng.choice(["guys ", "ges ", "temen2 ", "info ", "woy ", "all "])
+        chunks = [f"{greet}ada {alias}"]
+        if date_raw:
+            chunks.append(date_raw.lower())
+        if time_phrase:
+            chunks.append(time_phrase.lower())
+        if lokasi:
+            chunks.append(rng.choice(["di ", "lok ", "tempat "]) + lokasi)
+        if pic:
+            chunks.append(rng.choice(["cp ", "hub ", "pic "]) + pic)
+        if catatan:
+            chunks.append(catatan.lower())
+        chat = " ".join(chunks)
+
+    elif style == "pengumuman_dosen":
+        greet = rng.choice(["Selamat pagi mahasiswa,", "Selamat siang semuanya,", "Perhatian untuk seluruh kelas,", "Assalamualaikum, diinfokan"])
+        parts = [f"{greet} jadwal {alias} dilaksanakan"]
+        if date_raw:
+            parts.append(f"pada {date_raw}")
+        if time_phrase:
+            parts.append(time_phrase)
+        if lokasi:
+            parts.append(f"di {lokasi}")
+        sentence = " ".join(parts) + "."
+        extras = []
+        if pic:
+            extras.append(f"Koordinasi dapat menghubungi {pic}.")
+        if catatan:
+            extras.append(f"Harap diperhatikan: {catatan}.")
+        chat = " ".join([sentence] + extras)
 
     elif style == "parsial_minimal":
-        greet = rng.choice(["Min ", "Kak ", "", "Halo kak, "])
-        verb = rng.choice(["mau pesan ", "order ", "beli ", "psn "])
-        parts = [f"{greet}{verb}{items_text}"]
-        if alamat:
-            parts.append(f"kirim ke {alamat}")
-        if kurir_raw:
-            parts.append(f"via {kurir_raw}")
-        if pay_raw:
-            parts.append(f"bayar {pay_raw}")
-        if nama:
-            parts.append(f"an {nama}")
-        if phone_raw:
-            parts.append(f"wa {phone_raw}")
-        if catatan_umum:
-            parts.append(catatan_umum)
-        chat = ", ".join(parts)
-
-    else:
-        # santai_wa, multi_item_kompleks, angka_kata
-        greet = rng.choice(GREETINGS_SANTAI)
-        verb = rng.choice(["mau order", "mau pesan", "pesan dong", "order", "aku mau beli"])
-        tail = rng.choice([" ya.", " dong.", "."])
-        parts = [f"{greet} {verb} {items_text}{tail}"]
-        if alamat and kurir_raw:
-            parts.append(f"Kirim ke {alamat} pake {kurir_raw}.")
-        elif alamat:
-            parts.append(f"Alamatnya di {alamat}.")
-        elif kurir_raw:
-            parts.append(f"Pake {kurir_raw} ya.")
-        if pay_raw:
-            parts.append(rng.choice([f"Bayarnya {pay_raw} ya.", f"Pembayaran {pay_raw}.", f"Nanti aku {pay_raw}."]))
-        if nama and phone_raw:
-            parts.append(f"Atas nama {nama} ({phone_raw}).")
-        elif nama:
-            parts.append(f"Penerima {nama}.")
-        elif phone_raw:
-            parts.append(f"No WA {phone_raw}.")
-        if catatan_umum:
-            parts.append(f"Oh iya, {catatan_umum}.")
+        lead = rng.choice(["Guys jangan lupa ", "Reminder ", "Info ", "Nanti ada "])
+        parts = [f"{lead}{alias}"]
+        if date_raw:
+            parts.append(date_raw)
+        if time_phrase:
+            parts.append(time_phrase)
+        if lokasi:
+            parts.append(f"di {lokasi}")
+        if pic:
+            parts.append(f"CP {pic}")
+        if catatan:
+            parts.append(f"({catatan})")
         chat = " ".join(parts)
 
+    else:
+        # santai_grup & waktu_lisan
+        greet = rng.choice(["Guys,", "Halo semuanya,", "Teman-teman,", "Info dong guys,", "Eh gaes,", "Halo rek,", "All,"])
+        verb = rng.choice(["kita ada", "jangan lupa ada", "jadi ya", "nanti ada", "yuk ikut"])
+        parts = [f"{greet} {verb} {alias}"]
+        if date_raw:
+            parts.append(date_raw)
+        if time_phrase:
+            parts.append(time_phrase)
+        if lokasi:
+            parts.append(f"di {lokasi}")
+        main_sent = " ".join(parts) + "."
+        extras = []
+        if catatan:
+            extras.append(f"Oh iya, {catatan} ya.")
+        if pic:
+            extras.append(rng.choice([f"Kalau ada yg ditanyain bisa chat {pic}.", f"CP: {pic}.", f"Konfirmasi kehadiran ke {pic} ya."]))
+        chat = " ".join([main_sent] + extras)
+
     target = {
-        "is_order": True,
-        "nama_pembeli": nama,
-        "no_hp": phone_clean,
-        "items": items_json,
-        "alamat": alamat,
-        "kurir": kurir_std,
-        "metode_bayar": pay_std,
-        "catatan_umum": catatan_umum,
+        "is_event": True,
+        "nama_acara": nama_acara,
+        "tanggal": date_norm,
+        "waktu_mulai": t_start_norm,
+        "waktu_selesai": t_end_norm,
+        "lokasi": lokasi,
+        "pic": pic,
+        "catatan": catatan,
     }
 
     return {
@@ -680,61 +363,56 @@ def build_chat(rng: random.Random, kategori: str, style: str) -> dict:
         "metadata": {
             "kategori": kategori,
             "gaya_chat": style,
-            "jumlah_item": len(items_json),
         },
     }
 
 
-def generate_dataset(total_orders: int = 330) -> list[dict]:
+def generate_dataset(total_events: int = 330) -> list[dict]:
     rng = random.Random(SEED)
-    categories = list(CATALOG.keys())
+    categories = list(EVENTS_BY_CATEGORY.keys())
     styles = [
+        "santai_grup",
         "singkat_typo",
-        "santai_wa",
-        "form_wa",
-        "sopan_formal",
+        "broadcast_resmi",
+        "pengumuman_dosen",
         "parsial_minimal",
-        "multi_item_kompleks",
-        "angka_kata",
+        "waktu_lisan",
     ]
-    style_weights = [20, 24, 14, 10, 12, 12, 8]
+    style_weights = [24, 20, 18, 12, 12, 14]
 
     records = []
-    seen_inputs = set()
+    seen = set()
 
-    # 1. Generate valid order chats
     attempts = 0
-    while len(records) < total_orders and attempts < total_orders * 10:
+    while len(records) < total_events and attempts < total_events * 10:
         attempts += 1
         kategori = categories[len(records) % len(categories)]
         style = rng.choices(styles, weights=style_weights, k=1)[0]
-        rec = build_chat(rng, kategori, style)
+        rec = build_event_record(rng, kategori, style)
         norm_in = rec["input"].lower()
-        if norm_in not in seen_inputs:
-            seen_inputs.add(norm_in)
+        if norm_in not in seen:
+            seen.add(norm_in)
             records.append(rec)
 
-    # 2. Add non-order / inquiry chats
-    for chat in NON_ORDER_CHATS:
+    for chat in NON_EVENT_CHATS:
         norm_in = chat.strip().lower()
-        if norm_in not in seen_inputs:
-            seen_inputs.add(norm_in)
+        if norm_in not in seen:
+            seen.add(norm_in)
             records.append({
                 "input": chat.strip(),
                 "output": {
-                    "is_order": False,
-                    "nama_pembeli": None,
-                    "no_hp": None,
-                    "items": [],
-                    "alamat": None,
-                    "kurir": None,
-                    "metode_bayar": None,
-                    "catatan_umum": None,
+                    "is_event": False,
+                    "nama_acara": None,
+                    "tanggal": None,
+                    "waktu_mulai": None,
+                    "waktu_selesai": None,
+                    "lokasi": None,
+                    "pic": None,
+                    "catatan": None,
                 },
                 "metadata": {
-                    "kategori": "non_order",
-                    "gaya_chat": "bukan_order",
-                    "jumlah_item": 0,
+                    "kategori": "non_event",
+                    "gaya_chat": "bukan_event",
                 },
             })
 
@@ -744,14 +422,14 @@ def generate_dataset(total_orders: int = 330) -> list[dict]:
 
 def main():
     base_dir = Path(__file__).resolve().parent.parent
-    out_path = base_dir / "data" / "raw" / "umkm_orders_raw.jsonl"
+    out_path = base_dir / "data" / "raw" / "calendar_events_raw.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    records = generate_dataset(total_orders=330)
+    records = generate_dataset(total_events=330)
 
     with out_path.open("w", encoding="utf-8") as f:
         for idx, rec in enumerate(records, start=1):
-            rec_with_id = {"id": f"ORD-{idx:04d}", **rec}
+            rec_with_id = {"id": f"EVT-{idx:04d}", **rec}
             f.write(json.dumps(rec_with_id, ensure_ascii=False) + "\n")
 
     print(f"[OK] Berhasil generate {len(records)} data mentah -> {out_path}")
