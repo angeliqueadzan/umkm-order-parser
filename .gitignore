@@ -1,0 +1,32 @@
+# Model weights & quantized files (upload ke Google Drive / Hugging Face, bukan GitHub)
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+outputs/
+lora_model/
+merged_model/
+
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.env
+
+# Jupyter & Colab
+.ipynb_checkpoints/
+
+# File panduan mata kuliah (tidak perlu di-push ke repo publik)
+*Panduan Proyek 2*.pdf
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
